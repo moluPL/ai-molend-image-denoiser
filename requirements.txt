@@ -5,7 +5,10 @@ Pillow>=10.4.0
 numpy>=1.26.0
 opencv-python-headless>=4.10.0
 scipy>=1.13.0
+
+# For raw camera files support (.ARW, .CR2, .NEF, .DNG, etc.)
+rawpy>=0.23.0
+imageio>=2.34.0
+
+# Optional but useful
 tqdm>=4.66.0
-# For future metrics / quality
-# piq>=0.8.0   # optional perceptual image quality
-# torchmetrics>=1.5.0

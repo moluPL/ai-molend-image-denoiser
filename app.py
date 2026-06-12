@@ -31,6 +31,56 @@ import imageio
 APP_TITLE = "🧹 AI Image Noise Reduction"
 THEME = gr.themes.Soft(primary_hue="blue", secondary_hue="slate")
 
+COMPARISON_SLIDER_HEAD = """
+<script>
+(() => {
+  if (window.__denoiseComparisonSliderReady) return;
+  window.__denoiseComparisonSliderReady = true;
+
+  const updateSlider = (input, clientX) => {
+    const root = input.closest("[data-denoise-comparison]");
+    const frame = input.closest("[data-denoise-comparison-frame]");
+    if (!root || !frame) return;
+
+    if (Number.isFinite(clientX)) {
+      const rect = frame.getBoundingClientRect();
+      const nextValue = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+      input.value = String(Math.round(nextValue));
+    }
+
+    root.style.setProperty("--split", input.value + "%");
+    const label = root.querySelector("[data-denoise-comparison-value]");
+    if (label) label.textContent = input.value + "% denoised reveal";
+  };
+
+  const getRange = (target) => {
+    if (!(target instanceof Element)) return null;
+    return target.closest("[data-denoise-comparison-frame]")?.querySelector("[data-denoise-comparison-range]");
+  };
+
+  document.addEventListener("input", (event) => {
+    const input = event.target instanceof Element
+      ? event.target.closest("[data-denoise-comparison-range]")
+      : null;
+    if (input) updateSlider(input);
+  }, true);
+
+  document.addEventListener("pointerdown", (event) => {
+    const input = getRange(event.target);
+    if (!input) return;
+    input.setPointerCapture?.(event.pointerId);
+    updateSlider(input, event.clientX);
+  }, true);
+
+  document.addEventListener("pointermove", (event) => {
+    if (event.buttons !== 1) return;
+    const input = getRange(event.target);
+    if (input) updateSlider(input, event.clientX);
+  }, true);
+})();
+</script>
+"""
+
 WEIGHTS_DIR = Path("weights")
 WEIGHTS_DIR.mkdir(exist_ok=True)
 
@@ -160,16 +210,24 @@ def _build_viewer_html(original: np.ndarray, denoised: np.ndarray) -> str:
     wrapper_id = "cmp_" + uid
     value_id = "cmp_value_" + uid
     range_id = "cmp_range_" + uid
-    update_fn = "slide_" + uid
+    slide_action = (
+        "var root=document.getElementById('" + wrapper_id + "');"
+        "var label=document.getElementById('" + value_id + "');"
+        "if(root){root.style.setProperty('--split',this.value+'%');}"
+        "if(label){label.textContent=this.value+'% denoised reveal';}"
+    )
 
     html = (
         "<div id='" + wrapper_id + "' "
+        "data-denoise-comparison "
         "style='--split:50%;font-family:system-ui,-apple-system,Segoe UI,sans-serif;"
         "width:100%;'>"
 
-        "<div style='position:relative;width:100%;aspect-ratio:" + aspect_ratio + ";"
+        "<div data-denoise-comparison-frame "
+        "style='position:relative;width:100%;aspect-ratio:" + aspect_ratio + ";"
         "max-height:65vh;min-height:280px;background:#101216;border-radius:8px;"
-        "overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);'>"
+        "overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);"
+        "touch-action:none;user-select:none;'>"
 
         "<div aria-label='Before denoising image' "
         "style='position:absolute;inset:0;background-image:url(\"" + before_src + "\");"
@@ -198,9 +256,11 @@ def _build_viewer_html(original: np.ndarray, denoised: np.ndarray) -> str:
         "color:#fff;font-size:12px;font-weight:700;padding:5px 9px;border-radius:6px;"
         "letter-spacing:.04em;'>AFTER</div>"
 
-        "<input id='" + range_id + "' type='range' min='0' max='100' value='50' "
+        "<input id='" + range_id + "' data-denoise-comparison-range "
+        "type='range' min='0' max='100' value='50' "
         "aria-label='Slide to reveal denoised image' "
-        "oninput='window." + update_fn + "(this.value)' "
+        "oninput=\"" + slide_action + "\" "
+        "onchange=\"" + slide_action + "\" "
         "style='position:absolute;inset:0;width:100%;height:100%;opacity:0;"
         "cursor:ew-resize;margin:0;'/>"
         "</div>"
@@ -208,20 +268,11 @@ def _build_viewer_html(original: np.ndarray, denoised: np.ndarray) -> str:
         "<div style='display:flex;align-items:center;justify-content:space-between;"
         "gap:12px;padding:9px 4px 0;color:#4b5563;font-size:13px;'>"
         "<span>Original noise</span>"
-        "<span id='" + value_id + "' style='font-weight:700;color:#111827;'>50% denoised reveal</span>"
+        "<span id='" + value_id + "' data-denoise-comparison-value "
+        "style='font-weight:700;color:#111827;'>50% denoised reveal</span>"
         "<span>Denoised result</span>"
         "</div>"
 
-        "<script>"
-        "window." + update_fn + " = function(value) {"
-        "  var root = document.getElementById('" + wrapper_id + "');"
-        "  var label = document.getElementById('" + value_id + "');"
-        "  if (!root) return;"
-        "  root.style.setProperty('--split', value + '%');"
-        "  if (label) label.textContent = value + '% denoised reveal';"
-        "};"
-        "window." + update_fn + "(document.getElementById('" + range_id + "').value);"
-        "</script>"
         "</div>"
     )
     return html
@@ -277,7 +328,7 @@ def process_synthetic_test(clean_image, noise_type, intensity, strength):
 
 
 # ====================== GRADIO UI ======================
-with gr.Blocks(title=APP_TITLE) as demo:
+with gr.Blocks(title=APP_TITLE, head=COMPARISON_SLIDER_HEAD) as demo:
 
     gr.Markdown(f"# {APP_TITLE}")
     gr.Markdown(
